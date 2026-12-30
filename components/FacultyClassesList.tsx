@@ -107,13 +107,18 @@ export default function FacultyClassesList({ classes }: { classes: ClassItem[] }
           status: "downloading",
         }));
 
+        const zipBaseUrl = (process.env.NEXT_PUBLIC_ZIP_BASE_URL || "").replace(/\/+$/, "");
+        const useRemoteZip = Boolean(zipBaseUrl && metaData.zipToken);
         const offset = (part - 1) * BATCH_SIZE;
-        const downloadUrl = `/api/faculty/download-submissions?year=${cls.year}&section=${cls.section}&subject=${encodeURIComponent(
+        const downloadUrl = `${useRemoteZip ? zipBaseUrl : ""}/api/faculty/download-submissions?year=${cls.year}&section=${cls.section}&subject=${encodeURIComponent(
           cls.subject
         )}&offset=${offset}&limit=${BATCH_SIZE}&part=${part}_of_${calculatedParts}`;
 
         // Fetch the file as a blob so we know exactly when it finishes before initiating the next part
-        const fileRes = await fetch(downloadUrl);
+        const fileRes = await fetch(
+          downloadUrl,
+          useRemoteZip ? { headers: { Authorization: `Bearer ${metaData.zipToken}` } } : undefined
+        );
         if (!fileRes.ok) {
           throw new Error(`Part ${part} failed with status ${fileRes.status}`);
         }

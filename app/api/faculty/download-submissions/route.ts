@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import connectDB from "../../../../lib/db";
 import Submission from "../../../../models/submissionModel";
-import { getUserSession } from "../../../../lib/auth";
+import User from "../../../../models/userModel";
+import { getUserSession, signToken, verifyToken } from "../../../../lib/auth";
 import { ZipStreamBuilder } from "../../../../utils/zip";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +22,27 @@ const MAX_SAFE_RUNTIME_MS = IS_VERCEL ? 54_000 : Infinity; // Infinity on localh
 
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+
+const corsHeaders: Record<string, string> = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, OPTIONS",
+  "Access-Control-Allow-Headers": "Authorization, Content-Type",
+  "Access-Control-Expose-Headers": "X-Total-Submissions, X-Batch-Processed, X-Batch-Offset, Content-Disposition",
+};
+
+export async function OPTIONS() {
+  return new NextResponse(null, { status: 204, headers: corsHeaders });
+}
+
+async function getRequestUser(req: NextRequest) {
+  const authHeader = req.headers.get("authorization");
+  if (authHeader?.startsWith("Bearer ")) {
+    const payload = verifyToken(authHeader.slice(7).trim());
+    if (!payload) return null;
+    return User.findById(payload._id);
+  }
+  return getUserSession();
+}
 
 // ─── Types ──────────────────────────────────────────────────────────────────────
 
@@ -419,10 +441,10 @@ async function resolveSubmission(
 export async function GET(req: NextRequest) {
   try {
     await connectDB();
-    const user = await getUserSession();
+    const user = await getRequestUser(req);
     
     if (!user || user.role !== "faculty") {
-      return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401, headers: corsHeaders });
     }
 
     const { searchParams } = new URL(req.url);
@@ -462,7 +484,8 @@ export async function GET(req: NextRequest) {
         total: totalCount,
         subject: matchedTeaching.subject,
         year,
-        section
+        section,
+        zipToken: signToken(user)
       });
     }
 
@@ -649,14 +672,13 @@ export async function GET(req: NextRequest) {
       }
     });
 
-    const responseHeaders = new Headers();
+    const responseHeaders = new Headers(corsHeaders);
     responseHeaders.set("Content-Type", "application/zip");
     responseHeaders.set("Content-Disposition", `attachment; filename="${zipName}"`);
     responseHeaders.set("Cache-Control", "no-cache, no-store, must-revalidate");
     responseHeaders.set("X-Total-Submissions", totalAvailable.toString());
     responseHeaders.set("X-Batch-Processed", submissions.length.toString());
     responseHeaders.set("X-Batch-Offset", skipNum.toString());
-    responseHeaders.set("Access-Control-Expose-Headers", "X-Total-Submissions, X-Batch-Processed, X-Batch-Offset, Content-Disposition");
 
     return new Response(stream, {
       status: 200,
@@ -665,6 +687,6 @@ export async function GET(req: NextRequest) {
 
   } catch (error: any) {
     console.error("Download submissions ZIP API error:", error);
-    return NextResponse.json({ success: false, message: error.message || "Internal server error" }, { status: 500 });
+    return NextResponse.json({ success: false, message: error.message || "Internal server error" }, { status: 500, headers: corsHeaders });
   }
 }
