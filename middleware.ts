@@ -39,7 +39,9 @@ export function middleware(req: NextRequest) {
     pathname.startsWith("/api/resend-verification") ||
     pathname.startsWith("/reset-password") ||
     isStaticAsset ||
-    pathname.startsWith("/verify-email");
+    pathname.startsWith("/verify-email") ||
+    (pathname === "/api/faculty/download-submissions" &&
+      (req.method === "OPTIONS" || Boolean(req.headers.get("authorization")?.startsWith("Bearer "))));
 
   if (isStaticOrPublicAsset) {
     return NextResponse.next();
