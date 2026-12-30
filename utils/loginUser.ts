@@ -1,4 +1,4 @@
-import bcrypt from "bcrypt";
+import bcrypt from "bcryptjs";
 import User, { IUser } from "../models/userModel";
 
 export async function loginUser(email: string, password?: string): Promise<IUser> {
